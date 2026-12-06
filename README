@@ -1,0 +1,84 @@
+STCA Tuya Cloud Plugin
+======================
+
+1. OVERVIEW
+===========
+
+stca-plugin-tuya-cloud is an out-of-tree plugin for
+starter-configurable-adapter (STCA). It talks to the Tuya Cloud OpenAPI
+(device discovery, batch status, commands). Values are emitted as flat
+keys {device_id}:{code} (plus {device_id}:online). Enum / string DPs map
+to 0-based indices via in-memory tables.
+
+Only OpenAPI credentials are required (api-base, access-id,
+access-secret). Smart Life username/password are not used.
+
+For the technical manual:
+
+    $ make -C doc info
+    $ make doc          # PDF (needs TeX)
+
+2. PREREQUISITES
+================
+
+* starter-configurable-adapter (headers + library), installed or a
+  local build tree via --with-stca=DIR
+* GLib / GObject / GIO / GModule
+* libxml2, json-glib
+* libsoup 3.x or 2.4 >= 2.58
+* Autotools, pkg-config, Texinfo (makeinfo)
+
+On Debian/Ubuntu (example):
+
+    sudo apt install build-essential autoconf automake libtool pkg-config \
+      libglib2.0-dev libxml2-dev libjson-glib-dev libsoup-3.0-dev texinfo
+
+3. BUILDING FROM SOURCE
+=======================
+
+From a release tarball, configure and build directly. To regenerate the
+Autotools build files when needed:
+
+    $ autoreconf -i
+    $ ./configure --with-stca=/path/to/configurable-adapter
+    $ make
+    $ make check             # optional: unit tests
+    $ sudo make install
+
+Against an installed adapter:
+
+    $ ./configure
+    $ make
+    $ sudo make install
+
+Do not use a project-specific autogen script; autoreconf picks the host
+toolchain versions correctly.
+
+Polling consumes OpenAPI quota; default poll-interval is 120s.
+
+4. RUNNING
+==========
+
+Edit examples/tuya-cloud.stca.xml with Access ID / Access Secret (and
+region api-base if not EU), then:
+
+    $ LD_LIBRARY_PATH=../../configurable-adapter/lib/.libs \
+      ../../configurable-adapter/src/starter-configurable-adapter \
+        -c examples/tuya-cloud.stca.xml \
+        -p .libs
+
+For plugin INFO/DEBUG: G_MESSAGES_DEBUG=tuya-cloud
+
+5. CHANGE HISTORY
+=================
+
+User-visible changes are summarized in the NEWS file. The ChangeLog
+file records a chronological list of significant changes.
+
+6. LICENSE
+==========
+
+This plugin is distributed under the GNU Lesser General Public License
+(LGPL) version 3 or later. See COPYING.LESSER (and COPYING for the GPL
+terms incorporated by reference). The Texinfo manual is under the GNU
+Free Documentation License (FDL).

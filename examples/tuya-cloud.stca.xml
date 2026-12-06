@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  STCA:Tuya Cloud — out-of-tree OpenAPI plugin.
+
+  Build the adapter and this plugin, then (from this plugin directory):
+
+    LD_LIBRARY_PATH=../../configurable-adapter/lib/.libs \
+    ../../configurable-adapter/src/starter-configurable-adapter \
+      -c examples/tuya-cloud.stca.xml \
+      -p .libs
+
+  Fill in access-id / access-secret before running. Do not commit real secrets.
+
+  Emitted keys: {device_id}:{code} and {device_id}:online
+  Enum DPs are exposed as 0-based indices (internal string↔index maps).
+-->
+<stca version="1">
+  <global>
+    <listen-address>127.0.0.1</listen-address>
+    <listen-port>42110</listen-port>
+    <adapter-name>STCA:Tuya</adapter-name>
+    <enable-http>true</enable-http>
+    <http-listen-address>127.0.0.1</http-listen-address>
+    <http-listen-port>42111</http-listen-port>
+  </global>
+  <plugin name="tuya-cloud">
+    <api-base>https://openapi.tuyaeu.com</api-base>
+    <access-id>REPLACE_ACCESS_ID</access-id>
+    <access-secret>REPLACE_ACCESS_SECRET</access-secret>
+    <poll-interval>120s</poll-interval>
+    <autodiscover>true</autodiscover>
+    <!-- Optional allowlist (omit to take all project devices):
+    <device id="bf2dc4ffcbcbfa4f597se6"/>
+    -->
+  </plugin>
+</stca>

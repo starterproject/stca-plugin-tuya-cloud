@@ -1,0 +1,17 @@
+# TODO — known issues / follow-ups
+
+Snapshot after GNU packaging / unit tests (2026-11-15).
+
+## High priority
+
+- [ ] Optional gettext / Italian catalog when needed.
+- [ ] Man page (Info is primary; man optional).
+
+## Medium priority
+
+- [ ] Soft handling of OpenAPI quota / DNS failures (document tips).
+
+## Low / optional
+
+- [ ] `@dircategory` / `@direntry` polish.
+- [ ] Integration test with mock Tuya OpenAPI (deferred; no live cloud in CI).

@@ -1,0 +1,486 @@
+\input texinfo
+@c -*-texinfo-*-
+@setfilename stca-plugin-tuya-cloud.info
+@settitle STCA Tuya Cloud Plugin
+@include version.texi
+
+@paragraphindent 0
+
+@copying
+This manual is for stca-plugin-tuya-cloud (version @value{VERSION}),
+an out-of-tree plugin for starter-configurable-adapter.
+
+Copyright @copyright{} 2026 Christian Brunello
+
+@quotation
+Permission is granted to copy, distribute and/or modify this document
+under the terms of the GNU Free Documentation License, Version 1.3 or
+any later version published by the Free Software Foundation;
+with no Invariant Sections, no Front-Cover Texts, and no Back-Cover Texts.
+A copy of the license is included in the section entitled ``GNU Free
+Documentation License''.
+@end quotation
+@end copying
+
+@dircategory System Administration
+@direntry
+* STCA Tuya Cloud: (stca-plugin-tuya-cloud).  Tuya Cloud OpenAPI for STCA.
+@end direntry
+
+@titlepage
+@title STCA Tuya Cloud Plugin
+@subtitle Version @value{VERSION}
+@subtitle Tuya Cloud OpenAPI multi-device adapter for starter-configurable-adapter
+@author Christian Brunello
+@page
+@vskip 0pt plus 1filll
+@insertcopying
+@end titlepage
+
+@ifnottex
+@node Top
+@top STCA Tuya Cloud Plugin
+@insertcopying
+@end ifnottex
+
+@contents
+
+@menu
+* Introduction::
+* Concepts::
+* Building and Installing::
+* Running::
+* Configuration Reference::
+* Keys and Types::
+* Writable Keys::
+* Adapter HTTP Behaviour::
+* Quota and Operational Tips::
+* Examples Directory::
+* Copying::
+* GNU Free Documentation License::
+* GNU General Public License::
+* GNU Lesser General Public License::
+@end menu
+
+@node Introduction
+@unnumbered Introduction
+
+Tuya cloud devices (thermostats and similar) need discovery, batched
+status polls, signed command writes, and enum tables that do not fit a
+plain @acronym{STCS} pipeline.  I put that work in this out-of-tree
+@acronym{STCA} plugin: it authenticates to Tuya OpenAPI with Access ID /
+Access Secret, discovers devices in the cloud project, polls status in
+batches (up to 20 device IDs per call), and accepts writes via the
+adapter @acronym{API}.  Numeric snapshots reach
+@command{starter-configurable-service} and @command{starter-core} through
+the usual adapter-transport path.
+
+Only OpenAPI project credentials are required.  Smart Life
+username/password are @emph{not} used; devices must already be linked to
+the cloud project in the Tuya developer console.
+
+The plugin is under the @acronym{LGPL} version 3 or later
+(@pxref{GNU Lesser General Public License}); this manual is under the
+@acronym{FDL} (@pxref{GNU Free Documentation License}).  For the adapter
+itself, see the @cite{STARTER Configurable Adapter} manual.
+
+@node Concepts
+@chapter Concepts
+
+@menu
+* Cloud Thread::
+* Authentication and Signing::
+* Discovery and Polling::
+* Key Shape and Enums::
+* Data Flow::
+@end menu
+
+@node Cloud Thread
+@section Cloud Thread
+
+All cloud @acronym{HTTP} (libsoup) runs on a dedicated GLib main loop in
+a worker thread.  The adapter main thread only schedules polls, marshals
+@code{data-ready} batches back, and forwards writes onto that cloud
+context.  Session state (access token, device metadata, enum maps) is
+process-local; there is no on-disk cache.
+
+@node Authentication and Signing
+@section Authentication and Signing
+
+The plugin obtains an access token with
+@code{GET /v1.0/token?grant_type=1} and refreshes it before expiry.
+Subsequent requests carry @acronym{HMAC}-@acronym{SHA256} signatures
+built from Access ID, token, timestamp, nonce, and body, as required by
+Tuya OpenAPI.  The signing helpers live in the plugin sources; callers
+do not configure them.
+
+@node Discovery and Polling
+@section Discovery and Polling
+
+When @code{autodiscover} is true (default), the plugin lists project
+devices with @code{GET /v2.0/cloud/thing/device}.  Optional
+@code{<device id="@dots{}">} children restrict the set to an allowlist.
+For each device the plugin loads specifications / thing model metadata
+(writable codes and enum ranges), then polls status in chunks of at most
+20 IDs.  A periodic timer re-runs the poll according to
+@code{poll-interval} (default 120 seconds).
+
+@node Key Shape and Enums
+@section Key Shape and Enums
+
+Emitted keys use a colon separator:
+
+@example
+@{device_id@}:@{code@}
+@{device_id@}:online
+@end example
+
+The colon keeps @acronym{STCS} @code{json-writer} paths flat (no nested
+objects per device).  Boolean datapoints become @code{0}/@code{1}.
+Numeric datapoints keep the cloud value.  String / enum datapoints become
+0-based indices via an in-memory string table (see
+@ref{Keys and Types}).
+
+@node Data Flow
+@section Data Flow
+
+@enumerate
+@item
+@code{configure} parses @code{<plugin name="tuya-cloud">} (credentials,
+poll interval, allowlist).
+@item
+@code{start} opens the cloud context on the worker thread, obtains a
+token, discovers devices, loads models, runs an initial poll, and emits
+a batch of @code{STCAValue} entries.
+@item
+The timer queues further polls; each successful poll re-emits the full
+batch.
+@item
+Adapter @code{PUT /data/@dots{}} (or D-Bus @code{SetData}) calls
+@code{write_value(s)}, which groups commands per device and posts
+@code{/v1.0/devices/@{id@}/commands} on the cloud thread.
+@item
+@code{stop} cancels the timer and tears down the cloud loop.
+@end enumerate
+
+@node Building and Installing
+@chapter Building and Installing
+
+@menu
+* Prerequisites::
+* Build Against a Local Tree::
+* Build Against an Installed Adapter::
+* Building the Manual::
+@end menu
+
+@node Prerequisites
+@section Prerequisites
+
+@itemize
+@item
+@command{starter-configurable-adapter} headers and library (installed, or
+a local build tree)
+@item
+GLib / GObject / GIO / GModule
+@item
+libxml2, json-glib
+@item
+libsoup 3.x (preferred) or libsoup 2.4
+@item
+@command{makeinfo} (Texinfo) to build this manual
+@end itemize
+
+On Debian/Ubuntu (example):
+
+@example
+$ sudo apt install build-essential autoconf automake libtool pkg-config \
+    libglib2.0-dev libxml2-dev libjson-glib-dev libsoup-3.0-dev texinfo
+@end example
+
+@node Build Against a Local Tree
+@section Build Against a Local Tree
+
+From the plugin source directory, with the adapter already built (paths
+relative to this plugin):
+
+@example
+$ autoreconf -i
+$ ./configure --with-stca=../../configurable-adapter
+$ make
+$ make check
+@end example
+
+The shared module is produced as @file{.libs/tuya-cloud.so}.
+
+@node Build Against an Installed Adapter
+@section Build Against an Installed Adapter
+
+@example
+$ ./configure
+$ make
+$ sudo make install
+@end example
+
+The module is installed to
+@file{$(libdir)/starter/configurable-adapter/plugins/tuya-cloud.so}.
+The example configuration is installed under
+@file{$(datadir)/starter/configurable-adapter/examples/tuya-cloud/}.
+
+@node Building the Manual
+@section Building the Manual
+
+Info and related targets live under @file{doc/}:
+
+@example
+$ make -C doc info
+$ make doc          # PDF, if TeX tooling is available
+@end example
+
+@node Running
+@chapter Running
+
+Edit @file{examples/tuya-cloud.stca.xml} with a real Access ID / Access
+Secret (and a regional @code{api-base} if not EU).  Do not commit
+secrets.  Then:
+
+@example
+$ LD_LIBRARY_PATH=../../configurable-adapter/lib/.libs \
+    ../../configurable-adapter/src/starter-configurable-adapter \
+      -c examples/tuya-cloud.stca.xml \
+      -p .libs
+@end example
+
+By default the adapter prints @code{WARNING} / @code{CRITICAL} /
+@code{ERROR} only.  For plugin diagnostics:
+
+@example
+$ G_MESSAGES_DEBUG=tuya-cloud \
+    LD_LIBRARY_PATH=../../configurable-adapter/lib/.libs \
+    ../../configurable-adapter/src/starter-configurable-adapter \
+      -c examples/tuya-cloud.stca.xml \
+      -p .libs
+@end example
+
+Or set @code{G_MESSAGES_DEBUG=all} for every log domain.
+
+With @code{<enable-http>true</enable-http>} in the example, the adapter
+@acronym{HTTP} API listens on the configured port (42111 in the sample).
+
+@node Configuration Reference
+@chapter Configuration Reference
+
+All options below are children of @code{<plugin name="tuya-cloud">}.
+
+@menu
+* Required Options::
+* Optional Options::
+@end menu
+
+@node Required Options
+@section Required Options
+
+@table @code
+@item access-id
+Cloud project Access ID (@code{client_id}).
+
+@item access-secret
+Cloud project Access Secret (signing key).
+@end table
+
+Configure fails if either is missing or empty.
+
+@node Optional Options
+@section Optional Options
+
+@table @code
+@item api-base
+OpenAPI host.  Default @url{https://openapi.tuyaeu.com}.  Use the
+regional endpoint that matches the cloud project (US, CN, @dots{}).
+
+@item poll-interval
+Poll period.  Plain milliseconds or a duration with suffix
+@code{ms}, @code{s}, @code{m}, @code{h}, or @code{d}
+(for example @code{120s}).  Default 120 seconds.
+Zero is rejected.
+
+@item autodiscover
+If true (default), list all project devices via
+@code{GET /v2.0/cloud/thing/device}.  If false, only
+@code{<device>} allowlist entries are used (at least one is then
+required in practice).
+
+@item device
+Optional allowlist entry.  Attribute @code{id} is required.  If any
+@code{<device>} elements are present, only those IDs are polled.
+@end table
+
+@node Keys and Types
+@chapter Keys and Types
+
+@menu
+* Emitted Keys::
+* Value Encoding::
+* Online Flag::
+@end menu
+
+@node Emitted Keys
+@section Emitted Keys
+
+Each datapoint code becomes:
+
+@example
+@{device_id@}:@{code@}
+@end example
+
+plus a synthetic online flag:
+
+@example
+@{device_id@}:online
+@end example
+
+Example (device id abbreviated):
+
+@example
+"bf4ccac0@dots{}:temp_current": @{ "value": 21.5, "access": "r" @}
+"bf4ccac0@dots{}:temp_set":     @{ "value": 22.0, "access": "rw" @}
+"bf4ccac0@dots{}:online":       @{ "value": 1.0,  "access": "r" @}
+@end example
+
+@node Value Encoding
+@section Value Encoding
+
+@table @asis
+@item Boolean
+@code{0} / @code{1}.
+
+@item Integer / float
+Raw cloud numeric value.  Downstream @acronym{STCS} transforms (for
+example divide-by-10 for decidegrees) belong in the service
+@acronym{XML}, not in this plugin.
+
+@item Enum (string)
+0-based index from an internal string-to-index map.  Prefer the thing
+model range (@code{GET /v2.0/cloud/thing/@{id@}/model}), which is often
+more complete than @code{/specifications} (for example thermostat
+@code{mode}=@code{home}/@code{auto}/@code{temporary}).  The table
+sticky-extends when a new string is observed at runtime.
+
+Note: some devices expose a wider status range than the writable
+@code{functions} set.  Writes of @code{home}/@code{temporary} may return
+Tuya error @code{2008} while @code{auto} works.
+@end table
+
+@node Online Flag
+@section Online Flag
+
+@code{@{device_id@}:online} is always emitted as a read-only double
+(@code{0} or @code{1}).  Status batches sometimes omit a dedicated
+online datapoint; the plugin normalizes presence from discovery /
+shadow metadata when needed.
+
+@node Writable Keys
+@chapter Writable Keys
+
+Keys marked writable in the device specifications / model
+(@code{accessMode} containing @code{w}, or the functions list) appear
+with @code{access} @code{rw} in the adapter store.  Writes use the same
+numeric encoding as reads (enum index @result{} string from the table).
+
+@itemize
+@item
+Single key: adapter @code{PUT /data/@{device_id@}:@{code@}} or D-Bus
+@code{SetData}.
+@item
+Batch: @code{write_values} groups commands per device and posts one
+@code{/v1.0/devices/@{id@}/commands} body per device.
+@end itemize
+
+Cloud status can lag tens of seconds behind a successful write
+(@acronym{HTTP} 204 / success).  Downstream @acronym{STCS} feedback
+settle delays are normal; do not treat a delayed read as a failed write
+without checking the plugin log.
+
+@node Adapter HTTP Behaviour
+@chapter Adapter HTTP Behaviour
+
+This plugin does not open a separate plugin @acronym{HTTP} server; all
+client access goes through the adapter @acronym{API} (optional
+@code{<enable-http>} in the @acronym{STCA} global section).
+
+@example
+$ curl -s http://127.0.0.1:42111/data | jq .
+$ curl -s http://127.0.0.1:42111/data/DEVICEID:temp_set
+$ curl -s -X PUT http://127.0.0.1:42111/data/DEVICEID:temp_set \
+    -H 'Content-Type: application/json' \
+    -d '235'
+@end example
+
+Read-only keys reject @code{PUT}/@code{POST} with permission denied.
+Writable keys forward to the cloud thread as described in
+@ref{Writable Keys}.
+
+@node Quota and Operational Tips
+@chapter Quota and Operational Tips
+
+@itemize
+@item
+Every poll consumes OpenAPI call quota (token refresh, discovery when
+needed, batched status, optional model fetches).  The default
+@code{poll-interval} of 120 seconds is intentional.  Trial IoT Core
+plans have a low monthly allowance; raise the interval or use a paid
+pack for production.
+@item
+Prefer an allowlist of known device IDs in production plants to avoid
+discovering unused project devices.
+@item
+@acronym{DNS} or upstream failures are soft: the plugin logs and keeps
+serving the last emitted batch until the next successful poll (degraded,
+not abort).
+@item
+Scale factors (for example temperature @code{/10}) belong in
+@acronym{STCS} @code{formula-transform}, so plant I/O stays in
+engineering units while the adapter keeps cloud-native numbers.
+@end itemize
+
+@node Examples Directory
+@chapter Examples Directory
+
+@file{examples/tuya-cloud.stca.xml} configures:
+
+@itemize
+@item
+Adapter D-Bus / peer listen on @code{127.0.0.1:42110}
+@item
+Optional adapter @acronym{HTTP} on @code{127.0.0.1:42111}
+@item
+EU @code{api-base}, placeholder @code{access-id} /
+@code{access-secret}, @code{poll-interval} @code{120s},
+@code{autodiscover} true
+@end itemize
+
+Replace the placeholders before running.  An optional commented
+@code{<device id="@dots{}">} shows the allowlist form.
+
+@node Copying
+@appendix Copying
+
+This plugin is distributed under the GNU Lesser General Public License
+version 3 or later. See @file{COPYING.LESSER} in the source tree and the
+appendix @ref{GNU Lesser General Public License}.
+
+This manual is released under the GNU Free Documentation License
+version 1.3 or later; see @ref{GNU Free Documentation License}.
+
+@node GNU Free Documentation License
+@appendix GNU Free Documentation License
+@include fdl.texi
+
+@node GNU General Public License
+@appendix GNU General Public License
+@include gpl.texi
+
+@node GNU Lesser General Public License
+@appendix GNU Lesser General Public License
+@include lgpl.texi
+
+@bye

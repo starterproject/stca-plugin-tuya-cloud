@@ -1,0 +1,8 @@
+stca-plugin-tuya-cloud NEWS — User visible changes
+
+* Version 0.1.0 (2026-11-15) [Christian Brunello]
+
+- First release: out-of-tree STCA plugin for Tuya Cloud OpenAPI
+  (device discovery, status poll, commands).
+- LGPL-3+; Autotools dist-xz; Texinfo manual (LGPL/GPL/FDL).
+

@@ -1,4 +1,19 @@
+2026-12-16  Christian Brunello  <brncrs@gmail.com>
+
+	Release 0.1.1.
+
+	* configure.ac: bump version to 0.1.1.
+	* tuya.h (TUYA_HTTP_REQUEST_TIMEOUT_SEC): new 30s bound.
+	* Makefile.am: move http.c into libtuyacore for unit tests.
+	* http.h, http.c (tuya_http_set_request_timeout_sec,
+	tuya_http_request): SoupSession timeout/idle-timeout; async
+	soup_session_send_and_read with GCancellable watchdog so
+	poll_inflight cannot stick forever.
+	* doc/stca-plugin-tuya-cloud.texi (Cloud Thread): document HTTP
+	bound.
+	* test/test-http.c, test/Makefile.am: ok + hang-timeout coverage.
+	* NEWS: user-visible notes for 0.1.1.
+
 2026-11-15  Christian Brunello  <brncrs@gmail.com>
 
 	* Initial release of stca-plugin-tuya-cloud 0.1.0.
-

@@ -11,13 +11,12 @@ plugindir = $(libdir)/starter/configurable-adapter/plugins
 plugin_LTLIBRARIES = tuya-cloud.la
 noinst_LTLIBRARIES = libtuyacore.la
 
-libtuyacore_la_SOURCES = util.c
+libtuyacore_la_SOURCES = util.c http.c
 libtuyacore_la_CPPFLAGS = $(AM_CPPFLAGS) $(PLUGIN_CFLAGS) -I$(srcdir)
 libtuyacore_la_LIBADD = $(PLUGIN_LIBS)
 
 tuya_cloud_la_SOURCES = \
 	plugin.c \
-	http.c \
 	api.c
 
 noinst_HEADERS = \

@@ -104,6 +104,12 @@ a worker thread.  The adapter main thread only schedules polls, marshals
 context.  Session state (access token, device metadata, enum maps) is
 process-local; there is no on-disk cache.
 
+Each cloud @acronym{HTTP} call is asynchronous on that cloud context with
+a @code{GCancellable} watchdog (default 30s) plus libsoup session
+timeouts, so a hung OpenAPI response cannot leave a poll stuck forever.
+On timeout or other transport error the poll path logs a warning and
+retries on the next timer tick.
+
 @node Authentication and Signing
 @section Authentication and Signing
 

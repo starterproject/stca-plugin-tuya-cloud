@@ -10,7 +10,7 @@
 #
 # Process this file with autoconf to produce configure.
 
-AC_INIT([stca-plugin-tuya-cloud], [0.1.0],
+AC_INIT([stca-plugin-tuya-cloud], [0.1.1],
         [startercontroller@gmail.com],
         [stca-plugin-tuya-cloud],
         [https://starter-project.org])

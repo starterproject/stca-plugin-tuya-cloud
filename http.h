@@ -34,6 +34,10 @@ void tuya_http_response_clear (TuyaHttpResponse * r);
 TuyaHttp *tuya_http_new (GError ** error);
 void tuya_http_free (TuyaHttp * http);
 
+/* Override the per-request watchdog (default TUYA_HTTP_REQUEST_TIMEOUT_SEC).
+ * Zero restores the default. Also updates SoupSession timeout/idle-timeout. */
+void tuya_http_set_request_timeout_sec (TuyaHttp * http, guint timeout_sec);
+
 gboolean tuya_http_request (TuyaHttp * http,
 			    const gchar * method,
 			    const gchar * url,

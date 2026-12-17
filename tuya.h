@@ -26,6 +26,9 @@ G_BEGIN_DECLS
 #define TUYA_DEFAULT_API_BASE "https://openapi.tuyaeu.com"
 #define TUYA_DEFAULT_POLL_INTERVAL_MS (120u * 1000u)
 #define TUYA_STATUS_BATCH_MAX 20
+/* Per-request HTTP bound (async + GCancellable). Keeps the cloud thread
+ * from stalling forever when OpenAPI hangs mid-TLS/response. */
+#define TUYA_HTTP_REQUEST_TIMEOUT_SEC ((guint) 30)
 typedef struct TuyaHttp TuyaHttp;
 
 typedef struct

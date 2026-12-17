@@ -27,7 +27,21 @@
 struct TuyaHttp
 {
   SoupSession *session;
+  guint request_timeout_sec;
 };
+
+#if defined(HAVE_LIBSOUP_3)
+typedef struct
+{
+  GMainLoop *loop;
+  GBytes *body;
+  GError *error;
+  GCancellable *cancellable;
+  guint timeout_id;
+  guint timeout_sec;
+  gboolean finished;
+} TuyaHttpWait;
+#endif
 
 void
 tuya_http_response_clear (TuyaHttpResponse * r)
@@ -47,6 +61,7 @@ tuya_http_new (GError ** error)
   (void) error;
   self = g_new0 (TuyaHttp, 1);
   self->session = soup_session_new ();
+  self->request_timeout_sec = TUYA_HTTP_REQUEST_TIMEOUT_SEC;
 
   resolver = g_simple_proxy_resolver_new (NULL, NULL);
 #if defined(HAVE_LIBSOUP_3)
@@ -55,6 +70,12 @@ tuya_http_new (GError ** error)
   g_object_set (self->session, "proxy-resolver", resolver, NULL);
 #endif
   g_object_unref (resolver);
+
+  /* Soup idle/IO bound slightly above the GCancellable watchdog so the
+   * watchdog is what usually wins on a hung peer. */
+  soup_session_set_timeout (self->session, self->request_timeout_sec + 5);
+  soup_session_set_idle_timeout (self->session,
+				 self->request_timeout_sec + 5);
 
   return self;
 }
@@ -66,6 +87,18 @@ tuya_http_free (TuyaHttp * http)
     return;
   g_clear_object (&http->session);
   g_free (http);
+}
+
+void
+tuya_http_set_request_timeout_sec (TuyaHttp * http, guint timeout_sec)
+{
+  g_return_if_fail (http != NULL);
+
+  if (timeout_sec == 0)
+    timeout_sec = TUYA_HTTP_REQUEST_TIMEOUT_SEC;
+  http->request_timeout_sec = timeout_sec;
+  soup_session_set_timeout (http->session, timeout_sec + 5);
+  soup_session_set_idle_timeout (http->session, timeout_sec + 5);
 }
 
 static SoupMessage *
@@ -135,6 +168,42 @@ tuya_http_build_message (const gchar * method,
   return msg;
 }
 
+#if defined(HAVE_LIBSOUP_3)
+static void
+tuya_http_request_done (GObject * source, GAsyncResult * result,
+			gpointer user_data)
+{
+  TuyaHttpWait *wait = user_data;
+
+  wait->body =
+    soup_session_send_and_read_finish (SOUP_SESSION (source), result,
+				       &wait->error);
+  wait->finished = TRUE;
+  if (wait->timeout_id != 0)
+    {
+      g_source_remove (wait->timeout_id);
+      wait->timeout_id = 0;
+    }
+  g_main_loop_quit (wait->loop);
+}
+
+static gboolean
+tuya_http_request_timeout (gpointer user_data)
+{
+  TuyaHttpWait *wait = user_data;
+
+  wait->timeout_id = 0;
+  if (!wait->finished)
+    {
+      tuya_log (G_LOG_LEVEL_WARNING,
+		"HTTP request watchdog fired after %u s; cancelling",
+		wait->timeout_sec);
+      g_cancellable_cancel (wait->cancellable);
+    }
+  return G_SOURCE_REMOVE;
+}
+#endif
+
 gboolean
 tuya_http_request (TuyaHttp * http,
 		   const gchar * method,
@@ -158,20 +227,57 @@ tuya_http_request (TuyaHttp * http,
 
 #if defined(HAVE_LIBSOUP_3)
   {
-    GError *local_error = NULL;
-    GBytes *response_body;
+    TuyaHttpWait wait = { 0 };
+    GMainContext *ctx;
+    guint timeout_sec = http->request_timeout_sec;
 
-    response_body =
-      soup_session_send_and_read (http->session, msg, NULL, &local_error);
-    if (local_error != NULL)
+    if (timeout_sec == 0)
+      timeout_sec = TUYA_HTTP_REQUEST_TIMEOUT_SEC;
+
+    /* Prefer the cloud thread's pushed default context so the watchdog
+     * source and Soup async completion share one loop. */
+    ctx = g_main_context_get_thread_default ();
+    if (ctx == NULL)
+      ctx = g_main_context_default ();
+
+    wait.loop = g_main_loop_new (ctx, FALSE);
+    wait.cancellable = g_cancellable_new ();
+    wait.timeout_sec = timeout_sec;
+    wait.timeout_id =
+      g_timeout_add_seconds (timeout_sec, tuya_http_request_timeout, &wait);
+
+    soup_session_send_and_read_async (http->session, msg,
+				      G_PRIORITY_DEFAULT, wait.cancellable,
+				      tuya_http_request_done, &wait);
+    g_main_loop_run (wait.loop);
+
+    if (wait.timeout_id != 0)
       {
-	g_propagate_error (error, local_error);
+	g_source_remove (wait.timeout_id);
+	wait.timeout_id = 0;
+      }
+
+    g_clear_object (&wait.cancellable);
+    g_main_loop_unref (wait.loop);
+
+    if (wait.error != NULL)
+      {
+	if (g_error_matches (wait.error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+	  {
+	    g_clear_error (&wait.error);
+	    g_set_error (error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT,
+			 "HTTP request timed out after %u seconds: %s %s",
+			 timeout_sec, method, url);
+	  }
+	else
+	  g_propagate_error (error, wait.error);
+	g_clear_pointer (&wait.body, g_bytes_unref);
 	g_object_unref (msg);
 	return FALSE;
       }
 
     out->status = soup_message_get_status (msg);
-    out->body = response_body;
+    out->body = wait.body;
   }
 #else
   {
